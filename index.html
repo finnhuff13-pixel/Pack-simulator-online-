@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>🏈 Football Pack Simulator Online</title>
+  <style>
+    body { font-family: Arial; text-align: center; background:#0b1c2c; color:white; }
+    button { padding:10px 20px; margin:5px; font-size:16px; cursor:pointer; }
+    .card { display:inline-block; margin:10px; padding:10px; border-radius:10px; background:#333; width:120px; animation:flip 0.5s; }
+    .casehit { background: linear-gradient(45deg, orange, red, yellow); color:black; animation:glow 1s infinite alternate; }
+    .parallel { color: gold; font-weight: bold; }
+    #immersive { position:fixed; top:0; left:0; width:100%; height:100%; background:black; display:none; align-items:center; justify-content:center; font-size:30px; color:white; }
+    @keyframes flip { from {transform:rotateY(90deg);opacity:0;} to {transform:rotateY(0);opacity:1;} }
+    @keyframes glow { from {box-shadow:0 0 10px gold;} to {box-shadow:0 0 30px gold;} }
+  </style>
+</head>
+<body>
+
+<h1>🏈 Football Pack Simulator Online</h1>
+<div id="hg-display">⏳ Hourglasses: 500</div>
+<div id="fid-display">Friend ID: </div>
+
+<button onclick="openPack('basic','nfl')">Open NFL Basic Pack</button>
+<button onclick="openPack('premium','nfl')">Open NFL Premium Pack</button>
+<button onclick="openPack('basic','college')">Open College Basic Pack</button>
+<button onclick="openPack('premium','college')">Open College Premium Pack</button>
+
+<button onclick="packBattle()">⚔️ Pack Battle</button>
+<button onclick="showCollection()">Show Collection</button>
+<button onclick="tradeWithFriend()">Trade</button>
+
+<div id="cards"></div>
+<div id="collection"></div>
+<div id="immersive"></div>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<script>
+// ----- 1. Firebase setup -----
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "your-project-id.firebaseapp.com",
+  databaseURL: "https://your-project-id-default-rtdb.firebaseio.com",
+  projectId: "your-project-id",
+  storageBucket: "your-project-id.appspot.com",
+  messagingSenderId: "SENDER_ID",
+  appId: "APP_ID"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// ----- 2. Game data -----
+const nflPlayers = ["Joe Burrow","Patrick Mahomes","Ja'Marr Chase","Justin Jefferson","Josh Allen"];
+const collegePlayers = ["Caleb Downs","Arch Manning","Travis Hunter","Quinn Ewers","Shedeur Sanders"];
+const inserts = ["Elite Series","Gridiron Kings"];
+const caseHits = ["Downtown","Kaboom"];
+const parallels = [{name:"Silver", odds:0.2},{name:"Red /99", odds:0.1},{name:"Blue /25", odds:0.05},{name:"Gold /10", odds:0.02},{name:"Black 1/1", odds:0.005}];
+
+let hourglasses = parseInt(localStorage.getItem("hg")||500);
+let friendID = localStorage.getItem("fid") || Math.random().toString(36).substring(2,10);
+localStorage.setItem("fid", friendID);
+
+document.getElementById("fid-display").innerText = "Friend ID: "+friendID;
+document.getElementById("hg-display").innerText = "⏳ Hourglasses: "+hourglasses;
+
+// ----- 3. Helper functions -----
+function rand(arr){return arr[Math.floor(Math.random()*arr.length)];}
+function getParallel(){let r=Math.random(); for(let p of parallels){if(r<p.odds) return p.name;} return null;}
+
+// ----- 4. Firebase functions -----
+function saveCardOnline(userID, card){
+  db.ref('users/'+userID+'/cards').push(card);
+}
+function getCardsOnline(userID, callback){
+  db.ref('users/'+userID+'/cards').on('value', snapshot => {
+    callback(snapshot.val());
+  });
+}
+function tradeCardOnline(fromID, toID, card){
+  db.ref('users/'+fromID+'/cards').orderByChild('player').equalTo(card.player).limitToFirst(1).once('value', snapshot=>{
+    let key = Object.keys(snapshot.val())[0];
+    db.ref('users/'+fromID+'/cards/'+key).remove();
+    db.ref('users/'+toID+'/cards').push(card);
+  });
+}
+
+// ----- 5. Card functions -----
+function getCard(type, league){
+  let players = league==="college"?collegePlayers:nflPlayers;
+  let r=Math.random();
+  let caseChance = type==="premium"?0.03:0.01;
+  let insertChance = type==="premium"?0.2:0.1;
+  if(r<caseChance) return {type:"casehit", name:rand(caseHits), player:rand(players)};
+  if(r<insertChance) return {type:"insert", name:rand(inserts), player:rand(players)};
+  return {type:"base", player:rand(players), parallel:getParallel()};
+}
+
+function openPack(type="basic", league="nfl"){
+  let cost = type==="premium"?50:20;
+  if(hourglasses<cost){alert("Not enough hourglasses!"); return;}
+  hourglasses-=cost;
+  localStorage.setItem("hg",hourglasses);
+  document.getElementById("hg-display").innerText="⏳ Hourglasses: "+hourglasses;
+  document.getElementById("cards").innerHTML="";
+  for(let i=0;i<5;i++){
+    let card=getCard(type,league);
+    setTimeout(()=>reveal(card, league), i*500);
+    saveCard(card);
+  }
+}
+
+function reveal(card, league){
+  let div=document.createElement("div");
+  div.className="card";
+
+  if(card.type==="casehit"){
+    div.className="card casehit";
+    div.innerHTML=`<img src="https://source.unsplash.com/100x140/?football,${card.name}" width="100"><br>${card.player}`;
+    immersive(card);
+  }
+  else if(card.type==="insert"){
+    div.innerHTML=`<img src="https://source.unsplash.com/100x140/?football,card" width="100"><br>${card.name} - ${card.player}`;
+  }
+  else{
+    let search=card.player.split(" ").join("%20");
+    div.innerHTML=`<img src="https://source.unsplash.com/100x140/?football,player,${search}" width="100"><br>${card.player}`;
+    if(card.parallel) div.innerHTML+=`<br><span class="parallel">${card.parallel}</span>`;
+  }
+
+  document.getElementById("cards").appendChild(div);
+}
+
+function immersive(card){
+  let div=document.getElementById("immersive");
+  div.style.display="flex";
+  div.innerHTML=`🏟️ ${card.player}<br>${card.name} MOMENT 🔥`;
+  setTimeout(()=>div.style.display="none",3000);
+}
+
+function saveCard(card){
+  // Save locally
+  let c = JSON.parse(localStorage.getItem("cards")||"[]");
+  c.push(card);
+  localStorage.setItem("cards", JSON.stringify(c));
+  // Save online
+  saveCardOnline(friendID, card);
+}
+
+function showCollection(){
+  let c=JSON.parse(localStorage.getItem("cards")||"[]");
+  let div=document.getElementById("collection");
+  div.innerHTML="<h2>My Collection</h2>";
+  c.slice(-50).forEach(card=>div.innerHTML+=`<div>${card.player||""} ${card.name||""}</div>`);
+}
+
+function packBattle(){
+  let p1=getCard("premium","nfl");
+  let p2=getCard("premium","nfl");
+  let score=c=>c.type==="casehit"?5:c.type==="insert"?3:c.parallel?2:1;
+  alert(`Player 1: ${p1.player} (${p1.type})\nPlayer 2: ${p2.player} (${p2.type})\n\n${score(p1)>score(p2)?"Player 1 Wins!":score(p2)>score(p1)?"Player 2 Wins!":"Tie!"}`);
+}
+
+function tradeWithFriend(){
+  let c=JSON.parse(localStorage.getItem("cards")||"[]");
+  if(c.length<1){alert("No cards to trade!"); return;}
+  let card=rand(c);
+  alert(`Send this card to friend ID XYZ: ${card.player} (${card.type})`);
+}
+</script>
+
+</body>
+</html>
